@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from app.db import 连接
-from app.modules import 桥纽栈
+from app.modules import 桥纽栈, 双挂互斥闸
 
 api = APIRouter()
 
@@ -135,10 +136,60 @@ def 挂缆(body: 挂缆体):
     c = 连接()
     try:
         return 桥纽栈.挂缆入桥(c, body.桥号, body.口名)
+    except 双挂互斥闸.互斥落败 as e:
+        # 败方空手：409 + 互斥落败文案，不落第二份证。
+        return JSONResponse(status_code=409, content=e.回包())
     except 桥纽栈.桥纽异常 as e:
         raise HTTPException(400, str(e)) from e
     finally:
         c.close()
+
+
+@api.post("/拉起清残")
+def 拉起清残():
+    """半截挂残留双绿拉起：清退无证缆，挂缆数回挂前水位。"""
+    c = 连接()
+    try:
+        return 双挂互斥闸.拉起(c)
+    except BaseException:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+@api.get("/互斥账")
+def 列互斥账(口名: str = ""):
+    """互斥行样张；按口名过滤。"""
+    c = 连接()
+    try:
+        return [行(r) for r in 双挂互斥闸.列账(c, 口名)]
+    finally:
+        c.close()
+
+
+@api.get("/互斥账样张")
+def 互斥账样张(口名: str = ""):
+    """互斥行样张按口名过滤可下载（CSV，仅口名/结果/证号/记时）。"""
+    c = 连接()
+    try:
+        行列 = 双挂互斥闸.列账(c, 口名)
+    finally:
+        c.close()
+    列 = ("证号", "口名", "结果", "记时")
+    文本 = "﻿" + ",".join(列) + "\n"
+    for r in 行列:
+        文本 += ",".join(str(r[k]).replace(",", "，").replace("\n", " ") for k in 列) + "\n"
+    名 = f"互斥样张_{口名 or '全部'}.csv"
+    from urllib.parse import quote
+
+    return Response(
+        content=文本.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(名)}"
+        },
+    )
 
 
 class 忙体(BaseModel):

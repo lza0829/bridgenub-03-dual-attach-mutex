@@ -13,13 +13,13 @@ export default function 对端口() {
   return (
     <div className="卡">
       <h2>对端口</h2>
-      <p>虚接口两端分挂两网域；演示成对写入甲端/乙端。</p>
+      <p>虚接口两端分挂两网域；演示成对写入甲端/乙端。甲端<span className="甲色">蓝</span>、乙端<span className="乙色">褐</span>，现场可辨。</p>
       <div className="钮行">
         <button className="主" onClick={async () => { try { await 发("/演示成对"); await 刷新(); } catch (e) { set错(String(e.message || e)); } }}>演示成对</button>
         <button onClick={刷新}>刷新</button>
       </div>
       {错 && <p className="错">{错}</p>}
-      <Table rows={rows} />
+      <Table rows={rows} 色={(r, k) => (k === "甲端" ? "甲色" : k === "乙端" ? "乙色" : "")} />
     </div>
   );
 }

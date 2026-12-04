@@ -6,6 +6,10 @@ export async function 取(path) {
   return r.json();
 }
 
+export function 样张址(口名 = "") {
+  return 基 + "/互斥账样张" + (口名 ? `?口名=${encodeURIComponent(口名)}` : "");
+}
+
 export async function 发(path, body = {}) {
   const r = await fetch(基 + path, {
     method: "POST",
@@ -19,6 +23,11 @@ export async function 发(path, body = {}) {
   } catch {
     data = { raw: t };
   }
-  if (!r.ok) throw new Error(data.detail || t || r.statusText);
+  if (!r.ok) {
+    const e = new Error(data.detail || data.文案 || t || r.statusText);
+    e.data = data;
+    e.status = r.status;
+    throw e;
+  }
   return data;
 }

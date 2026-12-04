@@ -4,7 +4,7 @@ from app.modules import 桥纽栈
 空桩说明 = {
     "对端半截回滚": "空桩待实装",
     "桥代见证钉": "空桩待实装",
-    "双挂互斥闸": "空桩待实装",
+    "双挂互斥闸": "实装：专账流水互斥，证号前缀 挂斥",
     "拆桥封印写": "空桩待实装",
     "忙点拆缆拒": "空桩待实装",
     "跨域串挂禁": "空桩待实装",
@@ -31,10 +31,9 @@ def 初始化库() -> None:
     try:
         桥纽栈.初始化(c)
         for 名, 说明 in 空桩说明.items():
-            c.execute(
-                "INSERT OR IGNORE INTO 空桩(名,说明,态) VALUES(?,?,?)",
-                (名, 说明, "空"),
-            )
+            c.execute("INSERT OR IGNORE INTO 空桩(名,说明,态) VALUES(?,?,?)", (名, 说明, "空"))
+            if 名 == "双挂互斥闸":
+                c.execute("UPDATE 空桩 SET 说明=?, 态='实' WHERE 名=?", (说明, 名))
         if c.execute("SELECT COUNT(*) FROM 网域袋").fetchone()[0] == 0:
             桥纽栈.演示清台(c)
         else:

@@ -4,6 +4,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from app.modules import 双挂互斥闸
+
 
 class 桥纽异常(Exception):
     pass
@@ -71,11 +73,12 @@ CREATE TABLE IF NOT EXISTS 空桩 (
 );
 """
     )
+    双挂互斥闸.初始化(c)
 
 
 def 演示清台(c) -> dict:
     初始化(c)
-    for t in ("拆缆账", "通断试", "挂缆单", "桥盘台", "对端口", "网域袋"):
+    for t in ("拆缆账", "通断试", "挂缆单", "桥盘台", "对端口", "网域袋", "互斥账"):
         c.execute(f"DELETE FROM {t}")
     ts = 现在()
     c.execute(
@@ -139,15 +142,53 @@ def 演示建桥(c, 域号: str = "域甲") -> dict:
 
 
 def 挂缆入桥(c, 桥号: str = "", 口名: str = "") -> dict:
-    if not 桥号:
-        桥 = c.execute("SELECT * FROM 桥盘台 WHERE 态='开' ORDER BY 建时 DESC LIMIT 1").fetchone()
+    双挂互斥闸.开始写(c)
+    try:
+        果 = _挂缆入桥_事务内(c, 桥号, 口名)
+        c.commit()
+        return 果
+    except 双挂互斥闸.互斥落败 as e:
+        c.rollback()
+        raise e
+    except BaseException:
+        c.rollback()
+        raise
+
+
+def _挂缆入桥_事务内(c, 桥号: str, 口名: str) -> dict:
+    if 口名:
+        # 先认口，再按口所属域挑桥：未带桥号时不得跨域抓桥。
+        对 = c.execute(
+            "SELECT * FROM 对端口 WHERE (甲端=? OR 乙端=?) AND 态='活'",
+            (口名, 口名),
+        ).fetchone()
+        if not 对:
+            raise 桥纽异常("口名不在活对端上")
+        域号 = 对["甲域"] if 对["甲端"] == 口名 else 对["乙域"]
+        if 桥号:
+            桥 = c.execute("SELECT * FROM 桥盘台 WHERE 桥号=?", (桥号,)).fetchone()
+        else:
+            桥 = c.execute(
+                "SELECT * FROM 桥盘台 WHERE 态='开' AND 所属域=? "
+                "ORDER BY 建时 DESC, rowid DESC LIMIT 1",
+                (域号,),
+            ).fetchone()
+        if not 桥:
+            raise 桥纽异常("无可用桥盘")
+        if 桥["态"] != "开":
+            raise 桥纽异常("封印桥不可挂缆")
+        if 域号 != 桥["所属域"]:
+            raise 桥纽异常("跨域串挂禁")
     else:
-        桥 = c.execute("SELECT * FROM 桥盘台 WHERE 桥号=?", (桥号,)).fetchone()
-    if not 桥:
-        raise 桥纽异常("无可用桥盘")
-    if 桥["态"] != "开":
-        raise 桥纽异常("封印桥不可挂缆")
-    if not 口名:
+        桥 = c.execute(
+            "SELECT * FROM 桥盘台 WHERE 态='开' ORDER BY 建时 DESC, rowid DESC LIMIT 1"
+        ).fetchone() if not 桥号 else c.execute(
+            "SELECT * FROM 桥盘台 WHERE 桥号=?", (桥号,)
+        ).fetchone()
+        if not 桥:
+            raise 桥纽异常("无可用桥盘")
+        if 桥["态"] != "开":
+            raise 桥纽异常("封印桥不可挂缆")
         对 = c.execute(
             "SELECT * FROM 对端口 WHERE 甲域=? AND 态='活' ORDER BY 成对时 DESC LIMIT 1",
             (桥["所属域"],),
@@ -156,33 +197,39 @@ def 挂缆入桥(c, 桥号: str = "", 口名: str = "") -> dict:
             raise 桥纽异常("无对端可挂")
         口名 = 对["甲端"]
         域号 = 对["甲域"]
-    else:
-        对 = c.execute(
-            "SELECT * FROM 对端口 WHERE (甲端=? OR 乙端=?) AND 态='活'",
-            (口名, 口名),
-        ).fetchone()
-        if not 对:
-            raise 桥纽异常("口名不在活对端上")
-        域号 = 对["甲域"] if 对["甲端"] == 口名 else 对["乙域"]
-        if 域号 != 桥["所属域"]:
-            raise 桥纽异常("跨域串挂禁")
-    已 = c.execute(
-        "SELECT * FROM 挂缆单 WHERE 口名=? AND 态!='卸'",
-        (口名,),
-    ).fetchone()
+    已 = 双挂互斥闸.查占用(c, 口名)
     if 已:
-        raise 桥纽异常("口已挂缆")
+        胜证 = 双挂互斥闸.查胜(c, 口名, 已["缆号"])
+        raise 双挂互斥闸.互斥落败(口名, 已["缆号"], 胜证["证号"] if 胜证 else "")
     ts = 现在()
     缆号 = 新号("缆")
     c.execute(
         "INSERT INTO 挂缆单(缆号,口名,桥号,域号,态,挂时) VALUES(?,?,?,?,?,?)",
         (缆号, 口名, 桥["桥号"], 域号, "挂", ts),
     )
-    c.commit()
-    return {"缆号": 缆号, "口名": 口名, "桥号": 桥["桥号"], "总览": 总览(c)}
+    证号 = 双挂互斥闸.记胜(c, 口名, 缆号, "挂缆入桥")
+    return {
+        "缆号": 缆号,
+        "口名": 口名,
+        "桥号": 桥["桥号"],
+        "证号": 证号,
+        "互斥": "胜",
+        "总览": 总览(c),
+    }
 
 
 def 占忙点(c, 缆号: str = "") -> dict:
+    双挂互斥闸.开始写(c)
+    try:
+        果 = _占忙点_事务内(c, 缆号)
+        c.commit()
+        return 果
+    except BaseException:
+        c.rollback()
+        raise
+
+
+def _占忙点_事务内(c, 缆号: str) -> dict:
     if not 缆号:
         缆 = c.execute(
             "SELECT * FROM 挂缆单 WHERE 态='挂' ORDER BY 挂时 DESC LIMIT 1"
@@ -194,11 +241,21 @@ def 占忙点(c, 缆号: str = "") -> dict:
     if 缆["态"] == "卸":
         raise 桥纽异常("已卸不可占忙")
     c.execute("UPDATE 挂缆单 SET 态='忙' WHERE 缆号=?", (缆["缆号"],))
-    c.commit()
     return {"缆号": 缆["缆号"], "态": "忙", "总览": 总览(c)}
 
 
 def 强拆挂缆(c, 缆号: str) -> dict:
+    双挂互斥闸.开始写(c)
+    try:
+        果 = _强拆挂缆_事务内(c, 缆号)
+        c.commit()
+        return 果
+    except BaseException:
+        c.rollback()
+        raise
+
+
+def _强拆挂缆_事务内(c, 缆号: str) -> dict:
     缆 = c.execute("SELECT * FROM 挂缆单 WHERE 缆号=?", (缆号,)).fetchone()
     if not 缆:
         raise 桥纽异常("缆不存在")
@@ -210,10 +267,8 @@ def 强拆挂缆(c, 缆号: str) -> dict:
             "INSERT INTO 拆缆账(账号,缆号,仍忙因,错码,记时) VALUES(?,?,?,?,?)",
             (账号, 缆号, "口仍忙点", "忙点拆缆拒", 现在()),
         )
-        c.commit()
         return {"ok": False, "账号": 账号, "错码": "忙点拆缆拒", "总览": 总览(c)}
     c.execute("UPDATE 挂缆单 SET 态='卸' WHERE 缆号=?", (缆号,))
-    c.commit()
     return {"ok": True, "缆号": 缆号, "总览": 总览(c)}
 
 
@@ -239,11 +294,19 @@ def 通断一试(c, 源口: str = "", 目标口: str = "") -> dict:
 
 
 def 桥纽核(c) -> dict:
+    """
+    核出口名、挂缆数、互斥有无；与挂缆单 / 对端口 / 拆缆账 / 互斥账同源。
+    - 核对位 == "通过" 才算核过；漂移即整笔红。
+    - 挂缆数取总览同源查询结果，不做本地加减。
+    """
     问题 = []
     for 对 in c.execute("SELECT * FROM 对端口 WHERE 态='活'").fetchall():
         for 域 in (对["甲域"], 对["乙域"]):
             if not c.execute("SELECT 1 FROM 网域袋 WHERE 域号=?", (域,)).fetchone():
                 问题.append(f"对{对['对号']}缺域{域}")
+
+    挂缆数 = 0
+    互斥口 = set()
     for 缆 in c.execute("SELECT * FROM 挂缆单 WHERE 态!='卸'").fetchall():
         桥 = c.execute("SELECT * FROM 桥盘台 WHERE 桥号=?", (缆["桥号"],)).fetchone()
         if not 桥:
@@ -256,7 +319,21 @@ def 桥纽核(c) -> dict:
         ).fetchone()
         if not 对:
             问题.append(f"缆{缆['缆号']}口不在活对")
+        挂缆数 += 1
+        if 缆["口名"] in 互斥口:
+            问题.append(f"口{缆['口名']}双缆未卸")
+        互斥口.add(缆["口名"])
+        if not 双挂互斥闸.查胜(c, 缆["口名"], 缆["缆号"]):
+            问题.append(f"缆{缆['缆号']}口{缆['口名']}无互斥证")
+    for 证 in c.execute("SELECT * FROM 互斥账 WHERE 结果='胜'").fetchall():
+        if not 证["缆号"] or not c.execute(
+            "SELECT 1 FROM 挂缆单 WHERE 缆号=?", (证["缆号"],)
+        ).fetchone():
+            问题.append(f"互斥证{证['证号']}半写或缺缆")
     return {
+        "口名": sorted(互斥口),
+        "挂缆数": 挂缆数,
+        "互斥有无": "有" if 挂缆数 else "无",
         "核对位": "通过" if not 问题 else "漂移",
         "问题": 问题,
         "总览": 总览(c),

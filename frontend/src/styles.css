@@ -130,6 +130,25 @@ th { background: #eef3f9; color: var(--次); font-weight: 600; }
 .错 { color: #a33; white-space: pre-wrap; }
 .过 { color: #1a7a4c; font-weight: 700; }
 .漂 { color: var(--洋红); font-weight: 700; }
+.胜 { color: #1a7a4c; font-weight: 700; }
+.败 { color: #a33; font-weight: 700; }
+.甲色 { color: var(--冰深); font-weight: 600; }
+.乙色 { color: #8a5a1a; font-weight: 600; }
+.注 { margin: 10px 0 0; font-size: 12px; color: var(--次); }
+.入 {
+  font: inherit; border: 1px solid var(--线); border-radius: 999px;
+  padding: 8px 14px; min-width: 220px; background: #fff;
+}
+.钮 {
+  display: inline-flex; align-items: center; text-decoration: none;
+  border: 1px solid var(--线); background: #fff; color: var(--墨);
+  border-radius: 999px; padding: 8px 14px; font-weight: 600; font-size: 14px;
+}
+.钮:hover { border-color: var(--冰深); color: var(--冰深); }
+.撞 { border: 1px solid var(--线); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: #f4f8fc; }
+.撞 p { margin: 0 0 6px; }
+.撞行 { display: flex; gap: 8px; font-size: 13px; padding: 2px 0; }
+.撞行 span:first-child { flex: 0 0 22px; }
 @media (max-width: 860px) {
   .壳 { grid-template-columns: 1fr; }
   .右坞 { order: 0; height: auto; position: relative; border-left: 0; border-bottom: 1px solid #243044; }
